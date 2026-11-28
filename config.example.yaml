@@ -90,7 +90,7 @@ notifiers:
 
 # ---------------------------------------------------------------------------
 # Devices. For Bluefors fridges a standard set of channels is built in:
-#   T50K T4K Tstill TMXC(mK) P1..P6 flow pulse_tube compressor cpa_alarm(_text)
+#   T50K T4K Tstill TMXC(mK) P1..P6(mbar) flow pulse_tube compressor cpa_alarm(_text)
 #   cpa_warning(_text) cooling_water_in/out/dT cpa_oil cpa_helium cpa_motor_current
 #   cpa_high_pressure cpa_low_pressure status_text
 #   scroll1 scroll2 turbo1 turbo2 ghs_compressor

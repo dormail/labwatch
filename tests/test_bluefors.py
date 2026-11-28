@@ -130,7 +130,7 @@ def test_poll_parses_real_api_nodes():
     assert (readings["pulse_tube"].value, readings["pulse_tube"].label) == (1.0, "on")
     alarm = readings["cpa_alarm_text"]
     assert alarm.value is None and alarm.format_value() == "Helium temperature high"
-    assert readings["P1"].value == pytest.approx(3.2e-7) and readings["P1"].outdated
+    assert readings["P1"].value == pytest.approx(3.2e-4) and readings["P1"].outdated  # bar -> mbar
 
 
 def test_poll_requests_each_channel_with_key_and_recursion_0():

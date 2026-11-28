@@ -189,7 +189,7 @@ def test_device_html_bluefors_with_fse_and_without_tc400(make):
         "  scroll2            off",
         "  turbo2             error",
         "  ghs compressor     off",
-        "  P1                 3.100e-07 mbar",
+        "  P1                 3.100e-04 mbar",  # API value 3.1e-7 bar
         "  probe in           yes",
         "  probe out          no",
         "  position           0.415 m",

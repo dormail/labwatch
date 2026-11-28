@@ -110,7 +110,7 @@ openssl s_client -connect $FLASH_HOST:49098 </dev/null 2>/dev/null | openssl x50
 # config.yaml:   verify_tls: certs/flash.pem
 ```
 
-Built-in channels: `T50K T4K Tstill TMXC`(mK) `P1..P6 flow pulse_tube compressor cpa_alarm
+Built-in channels: `T50K T4K Tstill TMXC`(mK) `P1..P6`(mbar) `flow pulse_tube compressor cpa_alarm
 cpa_alarm_text cpa_warning cpa_warning_text cooling_water_in cooling_water_out cpa_oil
 cpa_helium cpa_high_pressure cpa_low_pressure status_text`.
 
