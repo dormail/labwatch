@@ -96,7 +96,7 @@ in place of alarms:
 - **▶️ start:** "Ket: Automatic CoolDown started". It lists which alarms are paused and which
   stay active. The script's name is the first comment line of the script.
 - **📍 milestones**, each once per run, when it *becomes* true: pulse tube started/stopped,
-  4K plate below 4.5 K, mixture flowing (condensing started, flow > 0.1 mmol/s), still below
+  4K plate below 4.5 K, circulation scroll pump (`scroll1`) started = condensing, still below
   1 K, mixing chamber below 20 mK / above 4 K, 4K plate above 280 K. A condition that is
   already true when the script starts is not announced. So the same list works for cooldowns
   and warm-ups.

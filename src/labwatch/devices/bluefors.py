@@ -243,7 +243,8 @@ BLUEFORS_SCRIPT_MILESTONES = [
     {"channel": "pulse_tube", "equals": "on", "text": "Pulse tube started"},
     {"channel": "pulse_tube", "equals": "off", "text": "Pulse tube stopped"},
     {"channel": "T4K", "below": 4.5, "text": "4K plate below 4.5 K"},
-    {"channel": "flow", "above": 0.1, "text": "Mixture flowing (condensing started)"},
+    # Not the flow reading: the control software sometimes reports a wrong flow.
+    {"channel": "scroll1", "equals": "on", "text": "Circulation scroll pump started (condensing)"},
     {"channel": "Tstill", "below": 1.0, "text": "Still below 1 K"},
     {"channel": "TMXC", "below": 20.0, "text": "Mixing chamber below 20 mK"},
     {"channel": "TMXC", "above": 4000.0, "text": "Mixing chamber above 4 K"},

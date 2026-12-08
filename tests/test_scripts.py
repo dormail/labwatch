@@ -28,14 +28,14 @@ from labwatch.state import StateStore
 T0 = 1_800_000_000.0
 H = 3600.0
 CHANNELS = {**DEFAULT_CHANNELS, **FSE_CHANNELS}
-NAMES = ("T50K", "T4K", "Tstill", "TMXC", "pulse_tube", "compressor", "flow", "cooling_water_in",
+NAMES = ("T50K", "T4K", "Tstill", "TMXC", "pulse_tube", "compressor", "flow", "scroll1", "cooling_water_in",
          "script_status", "script_step", "script_name", "fse_position", "fse_probe_in", "T_FSE")
 TEXT = {"script_step", "script_name"}
 COLD = {"T50K": 45.0, "T4K": 3.2, "Tstill": 0.8, "TMXC": 12.0, "pulse_tube": 1.0, "compressor": 1.0,
-        "flow": 0.6, "cooling_water_in": 291.0, "script_status": 0.0,
+        "flow": 0.6, "scroll1": 1.0, "cooling_water_in": 291.0, "script_status": 0.0,
         "script_step": "Execution successfully finished.", "script_name": "Automatic CoolDown"}
 WARM = {**COLD, "T50K": 290.0, "T4K": 290.0, "Tstill": 290.0, "TMXC": 290_000.0, "pulse_tube": 0.0,
-        "compressor": 0.0, "flow": 0.0}
+        "compressor": 0.0, "flow": 0.0, "scroll1": 0.0}
 RULES = [
     {"channel": "pulse_tube", "not_equals": 1, "severity": "critical"},
     {"channel": "compressor", "not_equals": 1, "severity": "critical"},
@@ -239,11 +239,13 @@ def test_cooldown_script_one_message_per_stage_and_no_alarms(tmp_path, clock):
     assert lab.run_for(20 * H) == []
     lab.set(T50K=45.0, T4K=3.5, Tstill=3.0, TMXC=3_000.0)
     assert titles(lab.poll()) == ["📍 Fridge: 4K plate below 4.5 K"]
-    lab.set(flow=0.4)
-    assert titles(lab.poll()) == ["📍 Fridge: Mixture flowing (condensing started)"]
-    lab.set(flow=0.05)  # flow dips and comes back: announced only once
+    lab.set(flow=0.4)  # the flow reading alone (sometimes wrong) announces nothing
+    assert lab.poll() == []
+    lab.set(scroll1=1.0)
+    assert titles(lab.poll()) == ["📍 Fridge: Circulation scroll pump started (condensing)"]
+    lab.set(scroll1=0.0)  # stops and starts again: announced only once
     lab.poll()
-    lab.set(flow=0.5)
+    lab.set(scroll1=1.0)
     assert lab.run_for(H) == []
     lab.set(Tstill=0.8, TMXC=500.0)
     assert titles(lab.poll()) == ["📍 Fridge: Still below 1 K"]
