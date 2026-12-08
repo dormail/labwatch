@@ -74,8 +74,8 @@ Life of an alert:
 
 - **auto-arm** (default on): a rule only becomes active after its condition has been
   healthy for `arm_after` (default 10 min). While Flash is warm, the "T4K above 5 K"
-  rule is *disarmed*. Once the fridge is cold it arms itself, and you get an
-  "alarms armed" info message.
+  rule is *disarmed*. Once the fridge is cold it arms itself (silently; `/status`
+  shows how many alarms are armed).
 - **`for`**: the condition must hold this long before alerting. This prevents alerts
   from single glitches.
 - **`clear_for`**: the condition must be healthy this long before the alert resolves.
@@ -87,6 +87,44 @@ Life of an alert:
   - Discord gets everything, including the daily summary.
   - Telegram gets warnings, silently, and critical alerts with sound.
   - ntfy and e-mail get only critical alerts.
+
+### Cooldowns, warm-ups and other scripts (Bluefors)
+
+While the control software runs an automation script, labwatch sends progress messages
+in place of alarms:
+
+- **▶️ start:** "Ket: Automatic CoolDown started". It lists which alarms are paused and which
+  stay active. The script's name is the first comment line of the script.
+- **📍 milestones**, each once per run, when it *becomes* true: pulse tube started/stopped,
+  4K plate below 4.5 K, mixture flowing (condensing started, flow > 0.1 mmol/s), still below
+  1 K, mixing chamber below 20 mK / above 4 K, 4K plate above 280 K. A condition that is
+  already true when the script starts is not announced. So the same list works for cooldowns
+  and warm-ups.
+- **✅ end:** "…finished after 22.8 h". If the script ends without "successfully finished"
+  (stopped by hand, error), you get a ⚠️ warning with its last message.
+
+Each message shows the script's current step ("Waiting … until executing 210: …").
+
+**Alarms during a script:**
+- **Paused:** pulse tube and compressor on/off, temperatures, pumps/flow, pressures, FSE and
+  anomaly alarms. An alarm that was already firing is dropped quietly and named in the start
+  message.
+- **Still active:** unreachable, cooling water, and the CPA's own alarms
+  (`cpa_alarm`, `cpa_warning`, `cpa_*` temperatures).
+- **Per rule:** override with `during_script: keep` or `during_script: pause`.
+
+After the script, the paused alarms arm again as usual (once healthy for `arm_after`).
+
+**Device options:**
+- `scripts: false` turns all of this off.
+- `script_milestones:` replaces the milestone list. See `config.example.yaml`.
+
+**FSE** (`fse: true`): "↕️ FSE probe moving" when `fse_position` changes by more than
+`fse_move_tolerance` (default 0.001 m), and "FSE probe stopped at …" after `fse_stop_after`
+(default 2 min) without movement. `fse_moves: false` turns this off.
+
+Script and FSE messages are status messages, like "labwatch started": everyone gets them,
+whatever their `/level`. Mute them with `/mute script` or `/mute fse`.
 
 The state (rule states, mutes, events, reading history) lives in `labwatch.sqlite`. It
 survives restarts and will be the data source for a future dashboard.
@@ -186,7 +224,7 @@ own chat, with their own settings:
 Alarm types for muting:
 - `pulse_tube`, `temperature`, `circulation`, `cooling_water`, `pressure`, `fse`
 - `anomaly` (unusual values), `connection` (unreachable)
-- `labwatch` (started/stopped messages)
+- `script` (cooldown / warm-up progress), `labwatch` (started/stopped messages)
 
 Strangers get no lab data until approved. Turn the commands off with `commands: false`.
 

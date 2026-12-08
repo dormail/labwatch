@@ -1,4 +1,4 @@
-"""Lifecycle messages (started/stopped, alarms armed, daily summary) bypass min_severity unless disabled."""
+"""Lifecycle messages (started/stopped, daily summary, script progress) bypass min_severity unless disabled."""
 
 from __future__ import annotations
 
@@ -17,12 +17,14 @@ LIFECYCLE = [
     event(EventKind.INFO, "labwatch/startup"),
     event(EventKind.INFO, "labwatch/shutdown"),
     event(EventKind.INFO, "labwatch/summary"),
-    event(EventKind.INFO, "Fridge/armed"),
+    event(EventKind.INFO, "Fridge/script"),
+    event(EventKind.INFO, "Fridge/fse_move"),
 ]
 NOT_LIFECYCLE = [
     event(EventKind.INFO, "Fridge/T4K above 5 K"),  # some other INFO event
     event(EventKind.INFO, "labwatch/startup-ish"),
-    event(EventKind.FIRING, "Fridge/armed"),  # a user rule named "armed" is an alert, not lifecycle
+    event(EventKind.INFO, "Fridge/armed"),  # no longer sent; a user rule of that name isn't lifecycle
+    event(EventKind.FIRING, "Fridge/script"),  # a user rule named "script" is an alert, not lifecycle
     event(EventKind.RESOLVED, "labwatch/summary"),
 ]
 
@@ -50,7 +52,7 @@ def test_lifecycle_on_by_default_lets_status_messages_through():
 def test_normal_info_event_still_filtered_by_min_severity():
     n = warning_console()
     assert not n.accepts(event(EventKind.INFO, "Fridge/T4K above 5 K"))
-    assert not n.accepts(event(EventKind.FIRING, "Fridge/armed"))
+    assert not n.accepts(event(EventKind.FIRING, "Fridge/script"))
     assert n.accepts(event(EventKind.FIRING, "Fridge/T4K above 5 K", Severity.WARNING))
     assert n.accepts(event(EventKind.TEST, "labwatch/test"))  # test messages always go through
 

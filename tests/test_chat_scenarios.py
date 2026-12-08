@@ -38,9 +38,9 @@ ACCESS = ("👋 This is a private lab monitoring bot. I've asked an admin to giv
 WAITING = "⏳ Still waiting for an admin to approve you."
 _real_sleep = asyncio.sleep
 
-CHANNELS = ("T50K", "T4K", "Tstill", "pulse_tube", "compressor", "flow", "cooling_water_in")
+CHANNELS = ("T50K", "T4K", "Tstill", "pulse_tube", "compressor", "flow", "cooling_water_in", "script_status")
 COLD = {"T50K": 45.0, "T4K": 3.2, "Tstill": 0.8, "pulse_tube": 1.0, "compressor": 1.0, "flow": 0.6,
-        "cooling_water_in": 290.0}
+        "cooling_water_in": 290.0, "script_status": 0.0}
 DEFAULTS = {"for": 60, "clear_for": 120, "auto_arm": True, "arm_after": "10m", "repeat_interval": "2h"}
 RULES = [
     {"channel": "pulse_tube", "not_equals": 1, "severity": "critical"},  # category pulse_tube
@@ -305,8 +305,13 @@ def test_three_telegram_people_levels_personal_mutes_and_mute_for_everyone(tmp_p
     api.clear()
 
     lab.cool_down()
-    for chat in (ADMIN, ANA, BEN):  # status messages reach everybody, whatever their level
-        assert any("Ket: alarms armed" in t for t in api.tg_texts(chat)), chat
+    assert api.tg_texts() == []  # arming is silent
+    lab.set("Ket", script_status=1.0)
+    lab.step()
+    for chat in (ADMIN, ANA, BEN):  # script progress reaches everybody, whatever their level
+        assert any("Ket: Script started" in t for t in api.tg_texts(chat)), chat
+    lab.set("Ket", script_status=0.0)
+    lab.cool_down()  # the paused alarms arm again after the script
     api.clear()
 
     # A critical pulse-tube alert reaches all three, and it rings.
@@ -365,8 +370,12 @@ def test_discord_channel_per_machine_with_channel_mutes_and_levels(tmp_path, clo
     assert lab.dbot.guilds == {GUILD}
     api.clear()
     lab.cool_down()
-    assert "[INFO] Flash: alarms armed" in api.dc_titles(FLASH)
-    assert "[INFO] Flash: alarms armed" not in api.dc_titles(KET)
+    lab.set("Flash", script_status=1.0)
+    lab.step()
+    assert "[INFO] ▶️ Flash: Script started" in api.dc_titles(FLASH)
+    assert not [t for t in api.dc_titles(KET) if "Script" in t]
+    lab.set("Flash", script_status=0.0)
+    lab.cool_down()
     api.clear()
 
     # Flash alerts go only to #flash, and critical ones carry the @here mention.
@@ -498,7 +507,7 @@ def test_people_levels_and_mutes_survive_a_restart(tmp_path, clock, api):
 
     lab2.cool_down()  # rules re-arm; the mute for everyone is not announced again
     assert not [t for t in api.tg_texts() if "muted for everyone" in t]
-    assert not [t for t in api.tg_texts() if "Ket" in t]  # Ket is muted: not even "alarms armed"
+    assert not [t for t in api.tg_texts() if "Ket" in t]  # Ket is muted
     api.clear()
 
     lab2.set("Flash", cooling_water_in=300.0)

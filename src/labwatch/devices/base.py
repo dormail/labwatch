@@ -79,6 +79,8 @@ class Device(abc.ABC):
     overview_channels: tuple[str, ...] = ()  # one-line overview (e.g. Telegram /status)
     # Default `steady_state` gate (see labwatch.rules.SteadyState); None = no gate.
     default_steady_state: dict | None = None
+    # Default `script_milestones` (see labwatch.scripts); None = none.
+    default_script_milestones: list[dict] | None = None
 
     def category_for(self, channel: str) -> str:
         """Alarm type of a channel ("temperature", "pumps", ...), used for muting by type."""

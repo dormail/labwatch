@@ -28,8 +28,8 @@ class Notifier(abc.ABC):
     """
 
     type_name: str = ""
-    # Also deliver monitoring status messages (started/stopped, alarms armed, daily
-    # summary) regardless of min_severity. Set per notifier with `lifecycle: false`.
+    # Also deliver status messages (started/stopped, daily summary, script progress,
+    # FSE moves) regardless of min_severity. Set per notifier with `lifecycle: false`.
     lifecycle: bool = True
 
     def __init__(self, name: str, min_severity: Severity = Severity.WARNING) -> None:
@@ -65,12 +65,14 @@ class Notifier(abc.ABC):
 
 
 LIFECYCLE_IDS = {"labwatch/startup", "labwatch/shutdown", "labwatch/summary", "labwatch/mute"}
+# Progress of automation scripts and FSE moves (labwatch.scripts): they replace alarms.
+PROGRESS_SUFFIXES = ("/script", "/fse_move")
 
 
 def is_lifecycle(event: AlertEvent) -> bool:
     """Status messages about labwatch itself, as opposed to equipment alerts."""
     return event.kind is EventKind.INFO and (
-        event.rule_id in LIFECYCLE_IDS or event.rule_id.endswith("/armed")
+        event.rule_id in LIFECYCLE_IDS or event.rule_id.endswith(PROGRESS_SUFFIXES)
     )
 
 

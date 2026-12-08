@@ -31,8 +31,8 @@ rule_defaults:
 # ---------------------------------------------------------------------------
 # Where alerts go. Each notifier receives events with severity >= min_severity
 # (info < warning < critical). Remove or set `enabled: false` on unused ones.
-# Status messages about labwatch itself (started/stopped, "alarms armed", daily
-# summary) are delivered regardless of min_severity; `lifecycle: false` turns
+# Status messages (labwatch started/stopped, daily summary, cooldown/warm-up script
+# progress, FSE probe moves) are delivered regardless of min_severity; `lifecycle: false` turns
 # that off for a notifier. Telegram sends them silently.
 # Try them with:  labwatch test-notify [name] [--severity critical]
 # ---------------------------------------------------------------------------
@@ -113,6 +113,13 @@ devices:
     # channels:                   # extra channels: a path from `labwatch discover`, or a computed expr
     #   still_heater_power: {path: mapper.heater_mappings_bftc.device.c.power, unit: W}
     #   p_ratio: {expr: "P3 / P4"}
+    # scripts: false              # no script progress messages, no pausing of alarms during scripts
+    # script_milestones:          # announced once per script run when they become true (default list:
+    #   - {channel: pulse_tube, equals: "on", text: Pulse tube started}        #  see README)
+    #   - {channel: TMXC, below: 20, text: Mixing chamber below 20 mK}
+    # fse_stop_after: 2m          # FSE probe counts as stopped after this long without movement
+    # fse_moves: false            # no "FSE probe moving/stopped" messages
+    # A rule can say `during_script: keep` (stays active during scripts) or `pause`.
     # steady_state:               # when anomaly rules learn/alert (this is the built-in default)
     #   conditions: [{channel: T4K, below: 4.5}, {channel: Tstill, below: 1.5}]
     #   for: 6h

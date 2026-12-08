@@ -411,7 +411,7 @@ def test_wants_by_level(store, level, kind, severity, expected):
 
 @pytest.mark.parametrize("rule_id, device", [("labwatch/startup", "labwatch"), ("labwatch/shutdown", "labwatch"),
                                               ("labwatch/summary", "labwatch"), ("labwatch/mute", "labwatch"),
-                                              ("Flash/armed", "Flash")])
+                                              ("Flash/script", "Flash"), ("Flash/fse_move", "Flash")])
 def test_lifecycle_messages_ignore_level_but_respect_setting(store, rule_id, device):
     ev = lifecycle(rule_id, device)
     assert wants(sub(level="critical"), ev, store, lifecycle=True, now=NOW)

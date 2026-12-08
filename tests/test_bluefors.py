@@ -486,7 +486,7 @@ def test_power_outage_end_to_end(tmp_path, monkeypatch):
     async def scenario():
         # cold fridge: alarms arm after 10 minutes
         events = await poll_for(660)
-        assert [e.title for e in events] == ["Flash: alarms armed"]
+        assert events == []  # arming is silent
 
         # power outage: compressor and pulse tube stop, the control PC (on a UPS) keeps answering
         api.values["mapper.bf.pulsetube"] = {"value": "0"}

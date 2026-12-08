@@ -32,7 +32,6 @@ WARMING = {"T4K": 6.0, "Tstill": 1.3}
 DEFAULTS = {"arm_after": "10m", "clear_for": "10m", "repeat_interval": "2h"}
 HELIUM = {"channel": "cpa_helium", "deviation": 5, "for": "15m"}
 HELIUM_ID = "Fridge/cpa_helium unusual (more than 5 K from normal)"
-ARMED_ID = "Fridge/armed"
 FIRING, RESOLVED, REMINDER, INFO = EventKind.FIRING, EventKind.RESOLVED, EventKind.REMINDER, EventKind.INFO
 
 
@@ -166,11 +165,20 @@ class Harness:
                 return events
         raise AssertionError(f"no matching event within {limit / H:g} h; got {kinds(events)}")
 
+    def poll_until_armed(self, limit: float = 24 * H) -> list[AlertEvent]:
+        """Poll until every rule is armed (arming itself sends no message)."""
+        events: list[AlertEvent] = []
+        start = self.clock.t
+        while self.clock.t - start < limit:
+            events += self.poll()
+            if all(r.state.armed for r in self.rt.rules):
+                return events
+        raise AssertionError(f"not armed within {limit / H:g} h; got {kinds(events)}")
+
     def settle_and_arm(self, values: dict | None = None) -> None:
         """Cold from the first poll: steady after 6 h, baseline learned 7 h later, armed after 10 min."""
         self.dev.values = settled() if values is None else values
-        events = self.poll_until(lambda e: e.rule_id == ARMED_ID)
-        assert kinds(events) == [(INFO, ARMED_ID)]
+        assert self.poll_until_armed() == []
 
 
 def kinds(events) -> list[tuple[EventKind, str]]:
@@ -360,10 +368,8 @@ def test_anomaly_waits_for_the_gate_and_a_settled_baseline_then_fires_and_resolv
     assert rule.status_text() == "disarmed"
 
     # first verdict at 13 h; arms arm_after (10 min) later
-    events = h.poll_until(lambda e: e.rule_id == ARMED_ID)
+    assert h.poll_until_armed() == []
     assert h.clock.t == FIRST + 13 * H + 600
-    assert kinds(events) == [(INFO, ARMED_ID)]
-    assert "- cpa_helium unusual (more than 5 K from normal)" in events[0].message
     assert rule.status_text() == "armed"
 
     # a step change bigger than the allowed deviation fires after `for` (15 min)
@@ -460,10 +466,9 @@ def test_cooldown_samples_never_enter_the_baseline(tmp_path, clock):
     events += h.run_until(T0 + 33 * H + 5 * 60)
     assert h.ctx().steady_ready_at == T0 + 26 * H
     assert rule.status_text() == "disarmed"  # still learning (6 h of settled data + 1 h)
-    armed = h.poll()
-    info = [e for e in armed if e.rule_id == ARMED_ID]
-    assert [e.message.splitlines()[1] for e in info] == ["- cpa_helium unusual (more than 5 K from normal)"]
-    events += armed + h.run_until(T0 + 40 * H)
+    events += h.poll()
+    assert rule.status_text() == "armed"
+    events += h.run_until(T0 + 40 * H)
     v = rule.check(h.ctx())
     assert v.active is False
     assert "normally 310 K (±5 K, learned over 13 h)" in v.detail  # only from 26 h on
@@ -486,8 +491,7 @@ def test_warmup_pauses_and_disarms_a_rule_that_is_not_firing(h):
     # cold again: the 6 h wait and the learning start over; the warm-up isn't learned
     h.dev.values = settled()
     cold_again = h.clock.t + DT
-    events = h.poll_until(lambda e: e.rule_id == ARMED_ID)
-    assert kinds(events) == [(INFO, ARMED_ID)]
+    assert h.poll_until_armed() == []
     assert h.clock.t == cold_again + 13 * H + 600
     assert h.ctx().steady_ready_at == cold_again + 6 * H
     assert "normally 310 K" in rule.check(h.ctx()).detail

@@ -30,6 +30,7 @@ NOTE: error bodies echo the full query *including the API key* - never log them 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import ssl
 import time
@@ -49,6 +50,7 @@ from labwatch.devices.base import (
     register,
 )
 from labwatch.models import Reading, parse_duration, utcnow
+from labwatch.scripts import script_title
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +91,11 @@ DEFAULT_CHANNELS: dict[str, ChannelSpec] = {
         ChannelSpec("cpa_low_pressure", "driver.cpa.low_pressure"),
         ChannelSpec("status_text", "general.status.status"),
         ChannelSpec("cpa_motor_current", "driver.cpa.motor_current", "A"),
+        # Automation scripts (cooldown, warm-up, ...): 1 = running. The step text reads e.g.
+        # "Waiting 00:00:46 until executing 210: ..."; the script name is its first comment line.
+        ChannelSpec("script_status", "script.legacy.status", labels=((0, "not running"), (1, "running"))),
+        ChannelSpec("script_step", "script.legacy.status_message"),
+        ChannelSpec("script_name", "script.legacy.scripts.script"),
         # Computed: a growing in/out difference means too little water flows through the compressor.
         ChannelSpec("cooling_water_dT", "= cooling_water_out - cooling_water_in", "K",
                     expr="cooling_water_out - cooling_water_in"),
@@ -220,6 +227,7 @@ STATUS_SECTIONS = [
                      "tc400_speed", "tc400_power", "tc4002_speed", "tc4002_power")),
     ("Pressures", ("P1", "P2", "P3", "P4", "P5", "P6")),
     ("FSE", tuple(n for n in FSE_CHANNELS if n != "T_FSE")),
+    ("Script", ("script_status", "script_name", "script_step")),
     ("", ("status_text",)),
 ]
 
@@ -230,11 +238,26 @@ BLUEFORS_STEADY_STATE = {
     "for": "6h",
 }
 
+# Announced while a script runs, when the condition becomes true (see labwatch.scripts).
+BLUEFORS_SCRIPT_MILESTONES = [
+    {"channel": "pulse_tube", "equals": "on", "text": "Pulse tube started"},
+    {"channel": "pulse_tube", "equals": "off", "text": "Pulse tube stopped"},
+    {"channel": "T4K", "below": 4.5, "text": "4K plate below 4.5 K"},
+    {"channel": "flow", "above": 0.1, "text": "Mixture flowing (condensing started)"},
+    {"channel": "Tstill", "below": 1.0, "text": "Still below 1 K"},
+    {"channel": "TMXC", "below": 20.0, "text": "Mixing chamber below 20 mK"},
+    {"channel": "TMXC", "above": 4000.0, "text": "Mixing chamber above 4 K"},
+    {"channel": "T4K", "above": 280.0, "text": "4K plate above 280 K (warm)"},
+]
+
+
 def bluefors_category(channel: str) -> str:
     """Alarm types users can mute separately (e.g. `/mute anomaly`)."""
     c = channel.lower()
     if c.startswith("fse_") or c == "t_fse":
         return "fse"
+    if c.startswith("script_"):
+        return "script"
     if c in ("t50k", "t4k", "tstill", "tmxc"):
         return "temperature"
     if c.startswith("cooling_water"):
@@ -261,6 +284,7 @@ class BlueforsDevice(Device):
     summary_channels = SUMMARY_CHANNELS
     overview_channels = ("T4K", "TMXC", "pulse_tube")
     default_steady_state = BLUEFORS_STEADY_STATE
+    default_script_milestones = BLUEFORS_SCRIPT_MILESTONES
 
     @property
     def status_sections(self) -> list[tuple[str, tuple[str, ...]]]:
@@ -394,6 +418,9 @@ class BlueforsDevice(Device):
             readings.append(reading)
             if absent:
                 missing.append(spec.source)
+        # The script channel holds the whole script source: keep only its name.
+        readings = [dataclasses.replace(r, raw=script_title(r.raw)) if r.channel == "script_name" else r
+                    for r in readings]
         if readings and all(r.status == "NOT_FOUND" for r in readings):
             raise DeviceError(f"{self.name}: none of the {len(readings)} channels could be read "
                               "(control software not ready?)")

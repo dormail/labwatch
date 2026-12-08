@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS devices (
 CREATE TABLE IF NOT EXISTS subscribers (
     chat_id TEXT PRIMARY KEY, name TEXT, role TEXT NOT NULL, level TEXT NOT NULL, created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS personal_mutes (
     chat_id TEXT NOT NULL, target TEXT NOT NULL, until REAL, created REAL NOT NULL,
     PRIMARY KEY (chat_id, target)
@@ -198,6 +201,14 @@ class StateStore:
                 "INSERT OR REPLACE INTO rule_state VALUES (?,?,?,?)",
                 [(rid, dev, json.dumps(d), now) for rid, dev, d in items],
             )
+
+    def save_kv(self, key: str, data: dict[str, Any]) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO kv VALUES (?,?,?)", (key, json.dumps(data), time.time()))
+
+    def load_kv(self, key: str) -> dict[str, Any] | None:
+        row = self.db.execute("SELECT data FROM kv WHERE key=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def load_rule_states(self) -> dict[str, dict[str, Any]]:
         return {r["rule_id"]: json.loads(r["data"]) for r in self.db.execute("SELECT * FROM rule_state")}

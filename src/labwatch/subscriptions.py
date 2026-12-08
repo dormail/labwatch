@@ -32,8 +32,9 @@ CATEGORY_HELP = {
     "pressure": "P1–P6",
     "anomaly": "'unusual compared to the last 24 h'",
     "connection": "device / PC unreachable",
-    "fse": "fast sample exchange",
-    "labwatch": "started/stopped, alarms armed, mute announcements",
+    "fse": "fast sample exchange (alarms and probe moves)",
+    "script": "cooldown / warm-up script progress",
+    "labwatch": "started/stopped, mute announcements",
 }
 
 

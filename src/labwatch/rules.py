@@ -99,6 +99,10 @@ class Context:
     steady_ready: bool = True
     steady_ready_at: float | None = None  # when the device became "settled"
     steady_detail: str = ""
+    # An automation script (cooldown, warm-up, ...) is running: rules with
+    # pause_in_script don't arm or fire meanwhile.
+    script_running: bool = False
+    script_detail: str = ""
 
 
 @dataclass
@@ -154,6 +158,7 @@ class RuleOptions:
     on_invalid: str = "ignore"  # "alarm": an unreadable value (DISCONNECTED, INVALID) counts as a problem
     steady_only: bool = False  # only arm/fire while the device is in its steady state (not cooling down)
     category: str | None = None  # alarm type for muting; default: derived from the channel
+    during_script: str | None = None  # "pause" / "keep" while a script runs; None: by alarm type
 
 
 class Rule(abc.ABC):
@@ -168,6 +173,8 @@ class Rule(abc.ABC):
         self.state = RuleState(armed=not opts.auto_arm)
         # Alarm type ("temperature", "pumps", "anomaly", ...), set by the engine from the device.
         self.category: str = opts.category or self.default_category
+        # Paused while an automation script runs (resolved by the engine from during_script).
+        self.pause_in_script: bool = opts.during_script == "pause"
 
     default_category = "other"
 
@@ -204,6 +211,14 @@ class Rule(abc.ABC):
     def step(self, ctx: Context) -> tuple[Verdict, str | None]:
         """Evaluate and advance the state machine. Returns (verdict, transition)."""
         st = self.state
+        if self.pause_in_script and ctx.script_running:
+            # Cooldowns and warm-ups switch pumps and the pulse tube on purpose: the
+            # script messages replace these alarms. One already firing is dropped
+            # quietly (the script's start message lists it).
+            st.firing = st.delivered = False
+            st.fired_at = st.pending_since = st.healthy_since = None
+            st.armed = not self.opts.auto_arm
+            return Verdict(None, detail=f"paused: {ctx.script_detail or 'script running'}"), None
         if self.opts.steady_only and not ctx.steady_ready:
             # Cooldown / warm-up / not settled yet: don't arm or fire. A firing alert is
             # never silenced by this - it just isn't re-evaluated until the device settles.
@@ -584,7 +599,7 @@ def _as_float_set(v: Any) -> set[float]:
 
 _OPTION_KEYS = {
     "severity", "for", "clear_for", "auto_arm", "arm_after", "repeat_interval", "message", "detail_channel",
-    "on_invalid", "steady_only", "category",
+    "on_invalid", "steady_only", "category", "during_script",
 }
 _KIND_KEYS = {
     "threshold": {"above", "below", "hysteresis"},
@@ -624,6 +639,10 @@ def build_options(cfg: dict[str, Any], defaults: dict[str, Any]) -> RuleOptions:
         o.steady_only = bool(merged["steady_only"])
     if merged.get("category"):
         o.category = str(merged["category"]).strip().lower()
+    if merged.get("during_script") is not None:
+        o.during_script = str(merged["during_script"]).strip().lower()
+        if o.during_script not in ("pause", "keep"):
+            raise ValueError(f"during_script must be 'pause' or 'keep', got {o.during_script!r}")
     o.message = str(merged.get("message") or "")
     o.detail_channel = merged.get("detail_channel")
     return o

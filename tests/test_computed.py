@@ -405,7 +405,7 @@ def test_cooling_water_dt_is_computed_and_stored(h):
 
 def test_threshold_rule_on_cooling_water_dt_fires_and_resolves(h):
     h.dev.values = dict(NORMAL)
-    assert kinds(h.run_for(630)) == [(INFO, "Fridge/armed")]
+    assert kinds(h.run_for(630)) == []
     h.dev.values["cooling_water_out"] = 306.0  # too little water flows: dT 16 K
     events = h.run_for(90)
     assert kinds(events) == [(FIRING, DT_RULE_ID)]

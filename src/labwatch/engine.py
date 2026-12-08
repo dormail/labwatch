@@ -27,6 +27,12 @@ from labwatch.rules import (
     build_options,
     build_rules,
 )
+from labwatch.scripts import (
+    FseTracker,
+    ScriptTracker,
+    build_fse_tracker,
+    build_script_tracker,
+)
 from labwatch.state import Mute, StateStore
 
 log = logging.getLogger(__name__)
@@ -61,9 +67,14 @@ class DeviceRuntime:
     latest: dict[str, Reading] = field(default_factory=dict)
     last_poll_ok: bool | None = None
     steady: SteadyState | None = None
+    script: ScriptTracker | None = None
+    fse: FseTracker | None = None
 
     def context(self, now: float) -> Context:
         ctx = Context(now=now, readings=self.latest, history=self.history)
+        if self.script is not None and self.script.running:
+            ctx.script_running = True
+            ctx.script_detail = self.script.detail(self.latest)
         if self.steady is not None:
             ctx.steady_ready, ctx.steady_ready_at, ctx.steady_detail = self.steady.evaluate(
                 self.latest, self.history, now
@@ -145,6 +156,8 @@ class Monitor:
                         rule.state.armed = True
             # Remember when the device last answered, so a restart during an outage
             # doesn't look like a recovery (false "RESOLVED unreachable").
+            if rt.script is not None:
+                rt.script.restore(self.store.load_kv(f"script/{rt.name}"))
             dev = devices.get(rt.name)
             if dev is not None and dev["last_success"] is not None:
                 rt.unreachable.last_success = dev["last_success"]
@@ -157,6 +170,9 @@ class Monitor:
         self.store.save_rule_states(
             (r.rule_id, rt.name, r.state.to_dict()) for rt in self.runtimes for r in rt.all_rules
         )
+        for rt in self.runtimes:
+            if rt.script is not None and rt.script.known:
+                self.store.save_kv(f"script/{rt.name}", rt.script.to_dict())
 
     # -- main loop -----------------------------------------------------------
 
@@ -288,12 +304,35 @@ class Monitor:
             log.exception("%s: computing derived channels failed", rt.name)
         self.store.save_readings(readings, now)
         self.store.device_ok(rt.name, now)
-        events = self.evaluate(rt, now)
+        try:
+            progress = self.track_progress(rt, now)
+        except Exception:  # noqa: BLE001 - progress messages must never stop the alarms
+            log.exception("%s: following the script / FSE failed", rt.name)
+            progress = []
+        events = progress + self.evaluate(rt, now)
         for hook in self.after_poll:
             try:
                 await asyncio.wait_for(hook(now), timeout=20)
             except Exception:  # noqa: BLE001 - hooks must never disturb monitoring
                 log.exception("after-poll hook %s failed", getattr(hook, "__qualname__", hook))
+        return events
+
+    # -- scripts and FSE moves ------------------------------------------------------
+
+    def track_progress(self, rt: DeviceRuntime, now: float) -> list[AlertEvent]:
+        """Script started/milestone/finished and FSE probe moves (before the rules run)."""
+        events: list[AlertEvent] = []
+        if rt.script is not None:
+            was_running = rt.script.running
+            events += rt.script.update(rt.latest, now, rt.snapshot())
+            if rt.script.running and not was_running and events:
+                events[-1].message += "\n\n" + _pause_note(rt)
+        if rt.fse is not None:
+            events += rt.fse.update(rt.latest, now)
+        mutes = self.store.mutes(now)
+        events = [e for e in events if not any(m.matches(e.device, e.rule_id, e.category) for m in mutes)]
+        for ev in events:
+            self.emit(ev)
         return events
 
     # -- rule evaluation -------------------------------------------------------
@@ -302,14 +341,12 @@ class Monitor:
         ctx = rt.context(now)
         mutes = self.store.mutes(now)
         events: list[AlertEvent] = []
-        armed: list[Rule] = []
         for rule in rules if rules is not None else rt.all_rules:
             verdict, tr = rule.step(ctx)
             st = rule.state
             muted = _muted_by(mutes, rule)
             if tr == Transition.ARMED:
-                log.info("%s: armed", rule.rule_id)
-                armed.append(rule)
+                log.info("%s: armed", rule.rule_id)  # log only: chat messages about it confused people
             elif tr == Transition.FIRING:
                 log.warning("%s: FIRING (%s)%s", rule.rule_id, verdict.detail, " [muted]" if muted else "")
             elif tr == Transition.RESOLVED:
@@ -326,13 +363,6 @@ class Monitor:
                 events.append(self._make_event(rt, rule, EventKind.REMINDER, verdict.detail, now))
             elif tr == Transition.RESOLVED and not muted:
                 events.append(self._make_event(rt, rule, EventKind.RESOLVED, verdict.detail, now))
-        if armed and not _muted_device(mutes, rt.name):
-            lines = "\n".join(f"- {r.name}" for r in armed)
-            events.append(AlertEvent(
-                EventKind.INFO, f"{rt.name}/armed", rt.name, f"{rt.name}: alarms armed",
-                f"These alarms are now active:\n{lines}\n\nNow: {rt.snapshot()}", Severity.INFO,
-                category="labwatch",
-            ))
         self._save_state()
         for ev in events:
             self.emit(ev)
@@ -535,6 +565,7 @@ def build_runtime(config: Config, sec) -> DeviceRuntime:
         "severity": sec.cfg.get("unreachable_severity", "critical"),
         "auto_arm": False,
         "steady_only": False,  # a dead control PC matters during cooldowns too
+        "during_script": "keep",
         "for": 0,  # unreachable_after already is the debounce
         "clear_for": 0,
         "message": sec.cfg.get(
@@ -562,17 +593,48 @@ def build_runtime(config: Config, sec) -> DeviceRuntime:
         if not r.opts.category and r.default_category == "other":
             r.category = device.category_for(r.channel)
     for r in rules:
+        if r.opts.during_script is None:
+            r.pause_in_script = _pause_in_script_by_default(r)
+    try:
+        script = build_script_tracker(device, sec.cfg)
+        fse = build_fse_tracker(device, sec.cfg)
+    except ValueError as e:
+        raise RuleConfigError(str(e)) from None
+    for r in rules:
         if r.rule_id == unreachable.rule_id:
             raise RuleConfigError(
                 f"device {device.name!r}: rule name 'unreachable' is reserved for the built-in "
                 "connection rule; pick another name"
             )
-    return DeviceRuntime(device=device, rules=rules, unreachable=unreachable, history=History(keep), steady=steady)
+    return DeviceRuntime(device=device, rules=rules, unreachable=unreachable, history=History(keep), steady=steady,
+                         script=script, fse=fse)
+
+
+# Alarm types that stay active while a script runs: real faults whatever the fridge is doing.
+KEEP_DURING_SCRIPT = {"cooling_water", "connection", "script"}
+
+
+def _pause_in_script_by_default(rule: Rule) -> bool:
+    if rule.category in KEEP_DURING_SCRIPT:
+        return False
+    # CPA alarm/warning/temperatures: compressor faults. Its on/off state ("compressor",
+    # "pulse_tube") is switched by warm-up scripts, so that is paused.
+    return not (rule.category == "pulse_tube" and rule.channel.startswith("cpa_"))
+
+
+def _pause_note(rt: DeviceRuntime) -> str:
+    paused = [r for r in rt.rules if r.pause_in_script]
+    kept = [r for r in rt.rules if not r.pause_in_script]
+    lines = []
+    if paused:
+        cats = sorted({r.category for r in paused})
+        lines.append(f"While it runs, {len(paused)} alarms are paused ({', '.join(cats)}).")
+    lines.append("Still active: unreachable" + "".join(f", {r.name}" for r in kept) + ".")
+    was = [r.name for r in paused if r.state.firing and r.state.delivered]
+    if was:
+        lines.append("Firing before, now paused: " + ", ".join(was) + ".")
+    return "\n".join(lines)
 
 
 def _muted_by(mutes: list[Mute], rule: Rule) -> bool:
     return any(m.matches(rule.device, rule.rule_id, rule.category) for m in mutes)
-
-
-def _muted_device(mutes: list[Mute], device: str) -> bool:
-    return any(m.target.lower() in ("*", device.lower()) for m in mutes)

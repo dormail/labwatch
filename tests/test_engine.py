@@ -181,7 +181,8 @@ class Harness:
     def cool_down_and_arm(self) -> None:
         self.dev.values = dict(COLD)
         events = self.run_for(630)
-        assert [e.title for e in events] == ["Fridge: alarms armed"]
+        assert events == []  # arming is silent (log only)
+        assert all(r.state.armed for r in self.rt.rules)
 
 
 def kinds(events):
@@ -212,12 +213,9 @@ def test_cooldown_arms_alarms_once_after_arm_after(h):
     h.dev.values = dict(COLD)
     cold_since = h.clock.t + 30
     assert h.run_for(600) == []  # cold polls at 0 ... 570 s: not yet
-    (ev,) = h.poll()
+    assert [r.status_text() for r in h.rt.rules] == ["disarmed", "disarmed"]
+    assert h.poll() == []  # arming sends no message (it confused people)
     assert h.clock.t - cold_since == 600
-    assert ev.kind is EventKind.INFO and ev.severity is Severity.INFO
-    assert ev.rule_id == "Fridge/armed" and ev.title == "Fridge: alarms armed"
-    assert "- pulse_tube is not on\n- T4K above 5 K" in ev.message
-    assert "Now: T4K 3.2 K | pulse_tube on" in ev.message
     assert [r.status_text() for r in h.rt.rules] == ["armed", "armed"]
     assert h.run_for(3600) == []  # and stays quiet
 
@@ -410,7 +408,7 @@ def test_muting_other_rule_or_device_does_not_suppress(h):
     assert kinds(h.run_for(90)) == [(EventKind.FIRING, PT_RULE)]
 
 
-def test_muted_device_gets_no_armed_info(h):
+def test_muted_device_still_arms(h):
     h.store.mute("Fridge", None)
     h.dev.values = dict(COLD)
     assert h.run_for(3600) == []
@@ -554,11 +552,13 @@ def test_notifiers_filter_by_severity(h):
     pager = RecordingNotifier("pager", Severity.CRITICAL)
     pager.lifecycle = False
     h.monitor.notifiers = [phone, pager, h.inbox]
-    h.cool_down_and_arm()  # INFO "alarms armed": a lifecycle message
+    h.cool_down_and_arm()
+    h.monitor.emit(AlertEvent(EventKind.INFO, "labwatch/summary", "labwatch", "labwatch daily summary", "",
+                              Severity.INFO, category="labwatch"))  # a lifecycle message
     h.dev.values["pulse_tube"] = 0.0
     h.run_for(90)
     assert [e.kind for e in h.inbox.events] == [EventKind.INFO, EventKind.FIRING]
-    assert [e.title for e in phone.events] == ["Fridge: alarms armed", "Fridge: pulse_tube is not on"]
+    assert [e.title for e in phone.events] == ["labwatch daily summary", "Fridge: pulse_tube is not on"]
     assert [e.kind for e in pager.events] == [EventKind.FIRING]
     info_row = h.store.events(10)[-1]
     assert info_row["kind"] == "info" and json.loads(info_row["delivery"]) == {"phone": "ok", "inbox": "ok"}
@@ -574,7 +574,7 @@ def test_warning_rules_skip_critical_only_notifier(tmp_path, clock):
     h.run_for(90)
     h.dev.values["T4K"] = 3.2
     h.run_for(180)
-    assert [e.kind for e in phone.events] == [EventKind.INFO]  # only "alarms armed"
+    assert phone.events == []
 
 
 def test_run_sends_startup_and_shutdown_to_lifecycle_notifiers(tmp_path):
